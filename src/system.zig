@@ -1,5 +1,6 @@
 const std = @import("std");
 const builtin = @import("builtin");
+const linux = @import("linux.zig");
 
 pub const SystemInfo = struct {
     os_name: []const u8,
@@ -28,16 +29,29 @@ pub const SystemInfo = struct {
 pub fn getSystemInfo(allocator: std.mem.Allocator) !SystemInfo {
     var info: SystemInfo = undefined;
 
-    // Get basic system information
     info.os_name = try getOSName(allocator);
-    info.os_version = try getOSVersion(allocator);
-    info.hostname = try getHostname(allocator);
-    info.kernel = try getKernelVersion(allocator);
+
+    if (builtin.os.tag == .linux) {
+        info.os_version = try linux.getOSVersionLinux(allocator);
+        info.hostname = try linux.getHostnameLinux(allocator);
+        info.kernel = try linux.getKernelVersionLinux(allocator);
+        const cpu_info = try linux.getCPUInfoLinux(allocator);
+        info.cpu_name = cpu_info.name;
+        info.cpu_count = cpu_info.count;
+        const mem_info = try linux.getMemoryInfoLinux(allocator);
+        info.memory_total_mb = mem_info.total_mb;
+        info.memory_used_mb = mem_info.total_mb - mem_info.available_mb;
+    } else {
+        info.os_version = try allocator.dupe(u8, "Unknown");
+        info.hostname = try allocator.dupe(u8, "unknown");
+        info.kernel = try allocator.dupe(u8, "Unknown");
+        info.cpu_name = try allocator.dupe(u8, "Unknown CPU");
+        info.cpu_count = @as(u32, @intCast(try std.Thread.getCpuCount()));
+        info.memory_total_mb = 0;
+        info.memory_used_mb = 0;
+    }
+
     info.uptime_seconds = try getUptime();
-    info.cpu_name = try getCPUName(allocator);
-    info.cpu_count = try getCPUCount();
-    info.memory_total_mb = try getMemoryTotal();
-    info.memory_used_mb = try getMemoryUsed();
     info.shell = try getShell(allocator);
     info.username = try getUsername(allocator);
 
@@ -54,51 +68,48 @@ fn getOSName(allocator: std.mem.Allocator) ![]const u8 {
     };
 }
 
-fn getOSVersion(allocator: std.mem.Allocator) ![]const u8 {
-    // TODO: Implement actual version detection
-    return try allocator.dupe(u8, "Unknown");
-}
-
-fn getHostname(allocator: std.mem.Allocator) ![]const u8 {
-    // TODO: Implement hostname detection
-    return try allocator.dupe(u8, "unknown-host");
-}
-
-fn getKernelVersion(allocator: std.mem.Allocator) ![]const u8 {
-    // TODO: Implement kernel version detection
-    return try allocator.dupe(u8, "Unknown");
-}
-
 fn getUptime() !u64 {
-    // TODO: Implement uptime detection
-    return 0;
-}
+    if (builtin.os.tag == .linux) {
+        const file = std.fs.openFileAbsolute("/proc/uptime", .{}) catch {
+            return 0;
+        };
+        defer file.close();
 
-fn getCPUName(allocator: std.mem.Allocator) ![]const u8 {
-    // TODO: Implement CPU name detection
-    return try allocator.dupe(u8, "Unknown CPU");
-}
+        var buffer: [64]u8 = undefined;
+        const bytes_read = file.readAll(&buffer) catch {
+            return 0;
+        };
 
-fn getCPUCount() !u32 {
-    return @as(u32, @intCast(try std.Thread.getCpuCount()));
-}
-
-fn getMemoryTotal() !u64 {
-    // TODO: Implement memory detection
-    return 0;
-}
-
-fn getMemoryUsed() !u64 {
-    // TODO: Implement memory detection
+        if (bytes_read > 0) {
+            const line = buffer[0..bytes_read];
+            if (std.mem.indexOf(u8, line, " ")) |idx| {
+                const uptime_str = line[0..idx];
+                if (std.fmt.parseFloat(f64, uptime_str)) |seconds| {
+                    return @as(u64, @intFromFloat(seconds));
+                } else |_| {
+                    return 0;
+                }
+            }
+        }
+    }
     return 0;
 }
 
 fn getShell(allocator: std.mem.Allocator) ![]const u8 {
-    // TODO: Implement shell detection
-    return try allocator.dupe(u8, "Unknown");
+    if (std.process.getEnvVarOwned(allocator, "SHELL")) |shell| {
+        if (std.mem.lastIndexOfScalar(u8, shell, '/')) |idx| {
+            return allocator.dupe(u8, shell[idx + 1 ..]);
+        }
+        return shell;
+    } else |_| {
+        return try allocator.dupe(u8, "Unknown");
+    }
 }
 
 fn getUsername(allocator: std.mem.Allocator) ![]const u8 {
-    // TODO: Implement username detection
-    return try allocator.dupe(u8, "Unknown");
+    if (std.process.getEnvVarOwned(allocator, "USER")) |user| {
+        return user;
+    } else |_| {
+        return try allocator.dupe(u8, "Unknown");
+    }
 }

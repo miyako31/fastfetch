@@ -39,7 +39,7 @@ jobs:
         continue-on-error: true
 
       - name: Upload artifacts
-        uses: actions/upload-artifact@v3
+        uses: actions/upload-artifact@v4
         with:
           name: fastfetch-${{ matrix.os }}
           path: zig-cache/bin/${{ matrix.artifact_name }}

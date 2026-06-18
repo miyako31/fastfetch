@@ -6,9 +6,13 @@ pub fn build(b: *std.Build) void {
 
     const exe = b.addExecutable(.{
         .name = "fastfetch",
-        .root_source_file = b.addWriteFiles().addCopyFile(b.path("src/main.zig"), "main.zig"),
         .target = target,
         .optimize = optimize,
+    });
+
+    exe.addCSourceFile(.{
+        .file = b.path("src/main.zig"),
+        .flags = &.{},
     });
 
     b.installArtifact(exe);
